@@ -1,0 +1,158 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nitya — daily tracker</title>
+<style>
+:root{--bg:#f8f1e3;--card:#fffaf0;--ink:#3a241c;--mut:#806a58;--red:#781c24;--gold:#a8812f;--line:#e4d4ae}
+[data-theme=dark]{--bg:#1d1210;--card:#2a1b18;--ink:#f3e7d0;--mut:#bba58a;--red:#d96a62;--gold:#cfa854;--line:#4c342a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding-bottom:30px}
+h1,h2,h3,.big{font-family:Georgia,"Noto Serif Devanagari",serif;font-weight:400;margin:.2em 0}h2{color:var(--red)}
+header,nav,main{max-width:900px;margin:auto;padding:10px 14px}header,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header h1{flex:1;color:var(--red)}
+nav{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--gold);z-index:1}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+button{cursor:pointer}button.on{background:var(--red);border-color:var(--red);color:#fff8ea}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.grid .card{margin:0}
+.item{border-top:1px solid var(--line);padding:10px 0}.grow{flex:1;min-width:140px}small{color:var(--mut)}
+progress{width:100%;accent-color:var(--gold)}.big{font-size:2rem}
+.darshan{display:block;width:100%;height:auto;border:3px double var(--gold);border-radius:6px;cursor:zoom-in}
+.ring{width:130px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--gold) calc(var(--p)*1%),var(--line) 0)}
+.ring b{background:var(--card);border-radius:50%;width:104px;height:104px;display:grid;place-items:center;font:1.6rem Georgia,serif}
+#view{position:fixed;inset:0;background:#150605;z-index:9;display:none;padding:10px}#view img{width:100%;height:100%;object-fit:contain}
+.bars{display:flex;gap:8px;align-items:end;height:130px;text-align:center}.bars div{flex:1}.bars i{display:block;background:var(--gold);border-radius:4px 4px 0 0}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;max-width:420px}.cal button{padding:6px 0}.cal button:disabled{opacity:.35}
+main>*{animation:in .25s ease}@keyframes in{from{opacity:0}}@media(prefers-reduced-motion:reduce){main>*{animation:none}}
+</style></head><body>
+<header><h1>Nitya</h1><span id="clock"></span><button data-a="theme">Light / dark</button></header>
+<nav id="nav"></nav><main id="main"></main>
+<div id="view" data-a="close"><img src="assets/sita-ram-darbar.jpg" alt="Shri Sita-Ram Darbar"></div>
+<script>
+const KEY='nitya-v1',$=s=>document.querySelector(s),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const iso=(d=new Date())=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+const shift=(s,n)=>{const d=new Date(s+'T12:00');d.setDate(d.getDate()+n);return iso(d)};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const CATS=['Spiritual','IITM','F.U.E.L.','Technical','Health','Personal'],TC=['Spiritual','IITM','F.U.E.L.','Coding','Projects','Exercise','Other','Unproductive'],PROD=TC.slice(1,6);
+const SEED=[['Nitya Niyam','Trikal Sandhya','Gayatri Japa','Shri Sita-Ram Japa','Scripture reading','Seva'],['Lectures','Assignment','Revision'],['Class attendance','Assigned task','Project progress'],['Python practice','DSA problem','GitHub / portfolio'],['Exercise','Water','Meals on time','Hygiene'],['Reading','Screen time within limit','Plan tomorrow']];
+const fresh=()=>({tasks:SEED.flatMap((a,c)=>a.map(n=>({id:uid(),c,n,target:'',on:''}))),days:{},time:[],plan:[],exp:[],budget:0,run:null,theme:'light'});
+const valid=o=>o&&Array.isArray(o.tasks)&&Array.isArray(o.time)&&Array.isArray(o.plan)&&Array.isArray(o.exp)&&o.days&&(!o.courses||Array.isArray(o.courses))&&(!o.habits||Array.isArray(o.habits))&&(!o.goals||Array.isArray(o.goals));
+let S,locked=false;
+try{const r=localStorage.getItem(KEY);S=r?JSON.parse(r):fresh();if(!valid(S))throw 0}catch(e){locked=true;S=fresh();alert('Saved data could not be read. Nothing will be overwritten. Restore a backup in Insights.')}
+S.courses||=[];S.habits||=[];S.hlog||={};S.goals||=[];
+const save=()=>{if(locked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Could not save. Export a backup now.')}};
+let today=iso(),date=today,tab='Home';
+const day=d=>S.days[d]||{t:{}},edit=d=>S.days[d]||(S.days[d]={t:{}});
+const list=d=>S.tasks.filter(t=>(!t.on||d>=t.on)&&(!t.off||d<t.off));
+const stat=(d,f)=>{const a=list(d).filter(t=>f(t)&&day(d).t[t.id]?.s!=='skip');const n=a.reduce((x,t)=>x+({done:1,part:.5}[day(d).t[t.id]?.s]||0),0);return{n,of:a.length,p:a.length?Math.round(n/a.length*100):0}};
+const mins=(d,cats)=>S.time.filter(x=>x.d===d&&cats.includes(x.c)).reduce((a,x)=>a+x.min,0);
+const hm=m=>Math.floor(m/60)+'h '+Math.round(m%60)+'m';
+const sleep=d=>{const s=day(d).sleep;if(!s?.bed||!s?.wake)return 0;const m=x=>+x.slice(0,2)*60+ +x.slice(3);return(m(s.wake)-m(s.bed)+1440)%1440};
+const opts=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('');
+const dnav=()=>`<div class="row"><button data-a="prev" aria-label="Previous day">‹</button><input type="date" id="date" value="${date}"><button data-a="next" aria-label="Next day">›</button><button data-a="now">Today</button></div>`;
+const bars=(title,f,fmt)=>{const d=[...Array(7)].map((_,i)=>shift(date,i-6)),v=d.map(f),max=Math.max(...v,1);return`<div class="card"><h3>${title}</h3>${v.some(Boolean)?`<div class="bars">${v.map((x,i)=>`<div><small>${fmt(x)}</small><i style="height:${x/max*80}px"></i><small>${d[i].slice(8)}</small></div>`).join('')}</div>`:'<small>Nothing recorded in these 7 days.</small>'}</div>`};
+const money=n=>'₹'+n.toLocaleString('en-IN');
+const planRow=p=>`<div class="item row"><input type="checkbox" data-c="pdone" data-id="${esc(p.id)}" ${p.done?'checked':''}><span class="grow">${esc(p.title)}<br><small>${esc(p.d)} · ${esc(p.c)} · ${esc(p.pri)}</small></span><button data-a="pdel" data-id="${esc(p.id)}">Delete</button></div>`;
+const ST=['Not started','In progress','Done'];
+const pct=a=>a.length?Math.round(a.filter(i=>i.status==='Done').length/a.length*100):0;
+const items=()=>S.courses.flatMap(c=>c.items.map(i=>({...i,course:c.n,prog:c.prog})));
+const dueList=()=>items().filter(i=>i.due&&i.status!=='Done').sort((a,b)=>a.due.localeCompare(b.due));
+const dueRow=i=>`<div class="item">${esc(i.due)}${i.due<iso()?' <b>(overdue)</b>':''} · ${esc(i.prog)} · ${esc(i.course)}: ${esc(i.title)}</div>`;
+function courses(prog){const cs=S.courses.filter(c=>c.prog===prog);return`<form class="card row" data-f="course" data-prog="${prog}"><input class="grow" name="n" required placeholder="New ${prog} course or module"><button>Add course</button></form>`+(cs.map(c=>{const id=esc(c.id),lec=c.items.filter(i=>i.type==='Lecture'),done=lec.filter(i=>i.status==='Done').length;
+return`<div class="card"><div class="row"><h2 class="grow">${esc(c.n)}</h2><button data-a="cdel" data-id="${id}">Delete course</button></div>${pct(c.items)}% complete · lectures ${done} of ${lec.length}<progress max="100" value="${pct(c.items)}"></progress><textarea data-c="cnote" data-id="${id}" placeholder="Course notes" style="width:100%">${esc(c.note)}</textarea>
+${[...c.items].sort((a,b)=>a.week-b.week).map(i=>{const k=esc(i.id);return`<div class="item row"><span class="grow">Week ${+i.week}: ${esc(i.title)}<br><small>${esc(i.type)}${i.due?' · due '+esc(i.due):''}</small></span><select data-c="istat" data-id="${k}">${opts(ST,i.status)}</select><label><input type="checkbox" data-c="irev" data-id="${k}" ${i.rev?'checked':''}> Revised</label><button data-a="idel" data-id="${k}">Delete</button></div>`}).join('')}
+<form class="row" data-f="item" data-id="${id}"><input type="number" name="week" min="0" max="52" placeholder="Week" required style="width:80px"><select name="type">${opts(['Lecture','Topic','Assignment','Quiz','Exam','Project'])}</select><input class="grow" name="title" required placeholder="Title"><label>Due <input type="date" name="due"></label><button>Add item</button></form></div>`}).join('')||'<div class="card"><small>Add a course, then its weekly lectures, assignments and quizzes.</small></div>')}
+const marks=id=>Object.keys(S.hlog).filter(d=>S.hlog[d][id]&&d<=iso()).sort();
+function streaks(id){const m=marks(id);let long=0,run=0,prev='';for(const d of m){run=prev&&shift(prev,1)===d?run+1:1;long=Math.max(long,run);prev=d}return{cur:prev>=shift(iso(),-1)?run:0,long}}
+function report(){const week=[...Array(7)].map((_,i)=>shift(date,i-6)),rec=week.filter(d=>S.days[d]&&d<=iso());
+if(!rec.length)return'<div class="card"><h2>Weekly report</h2><small>Nothing recorded in the 7 days ending on this date.</small></div>';
+const rows=S.tasks.map(t=>{const d=rec.filter(d=>list(d).includes(t)&&day(d).t[t.id]?.s!=='skip');return{t,of:d.length,n:d.filter(d=>day(d).t[t.id]?.s==='done').length,part:d.filter(d=>day(d).t[t.id]?.s==='part').length}}).filter(r=>r.of);
+const work=rows.filter(r=>r.t.c>0),good=work.filter(r=>r.n/r.of>=.7),miss=work.filter(r=>!r.n&&!r.part),low=work.filter(r=>(r.n+r.part/2)/r.of<.5&&(r.n||r.part));
+const names=a=>a.map(r=>`${esc(r.t.n)} (${r.n}/${r.of})`).join(', ')||'Nothing to list.';
+const sl=rec.map(sleep).filter(Boolean),avg=sl.length?sl.reduce((a,b)=>a+b)/sl.length:0;
+const tips=[];if(low.length)tips.push(`Pick one to focus on: ${esc(low[0].t.n)}. Give it a fixed time of day.`);if(miss.length)tips.push(`${esc(miss[0].t.n)} was not marked. Make it smaller, or remove it if it no longer applies.`);if(avg&&avg<420)tips.push('Average sleep was under 7 hours. Try an earlier bedtime.');if(dueList().length)tips.push(`Nearest deadline: ${esc(dueList()[0].title)}, ${esc(dueList()[0].due)}.`);
+return`<div class="card"><h2>Weekly report</h2><small>Based on ${rec.length} recorded day(s) of 7</small><h3>What went well</h3><p>${names(good)}</p><h3>What was missed</h3><p>${names(miss)}</p><h3>Room to improve</h3><p>${names(low)}</p><h3>Spiritual practice</h3><p>${rows.filter(r=>r.t.c===0&&r.n).map(r=>`${esc(r.t.n)}: ${r.n} day(s)`).join(', ')||'No entries marked.'}</p><h3>For next week</h3><p>${tips.join('<br>')||'Keep your present routine.'}</p></div>`}
+const monday=d=>shift(d,-((new Date(d+'T12:00').getDay()+6)%7));
+const span=(from,n)=>[...Array(n)].map((_,i)=>shift(from,i));
+const monthDays=m=>{const[y,o]=m.split('-').map(Number);return span(m+'-01',new Date(y,o,0).getDate())};
+const total=(days,f)=>days.reduce((a,d)=>a+f(d),0);
+const spent=d=>S.exp.filter(e=>e.d===d).reduce((a,e)=>a+e.amt,0);
+const events=d=>[...S.plan.filter(p=>p.d===d).map(p=>`${p.at?p.at+' ':''}${p.title} (${p.pri})${p.done?' ✓':''}`),...items().filter(i=>i.due===d).map(i=>`${i.course}: ${i.title}${i.status==='Done'?' ✓':''}`)];
+function calendar(){const m=date.slice(0,7),days=monthDays(m),pad=(new Date(m+'-01T12:00').getDay()+6)%7;
+return`<div class="card"><h2>${new Date(m+'-01T12:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</h2><div class="cal">${['Mo','Tu','We','Th','Fr','Sa','Su'].map(x=>`<small>${x}</small>`).join('')}${'<span></span>'.repeat(pad)}${days.map(d=>{const n=events(d).length;return`<button class="${d===date?'on':''}" data-a="pick" data-d="${d}">${+d.slice(8)}${n?' •'+n:''}</button>`}).join('')}</div></div>
+<div class="card"><h2>Week planner</h2>${span(monday(date),7).map(d=>`<div class="item"><b>${new Date(d+'T12:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})}</b><br>${events(d).map(esc).join('<br>')||'<small>Free</small>'}</div>`).join('')}</div>`}
+function goals(){const rows=S.goals.map(g=>{const days=g.period==='week'?span(monday(date),7):monthDays(date.slice(0,7)),h=total(days,d=>mins(d,[g.cat]))/60;return`<div class="item"><div class="row"><span class="grow">${esc(g.cat)}: ${h.toFixed(1)} of ${+g.target} h this ${g.period}</span><button data-a="gdel" data-id="${esc(g.id)}">Delete</button></div><progress max="${+g.target}" value="${h}"></progress></div>`}).join('');
+return`<div class="card"><h2>Goals</h2>${rows||'<small>Set an hours goal. It fills from your time entries.</small>'}<form class="row" data-f="goal"><select name="cat">${opts(TC.slice(0,6))}</select><input type="number" name="target" min="0.5" step="0.5" placeholder="Hours" required style="width:90px"><select name="period"><option value="week">per week</option><option value="month">per month</option></select><button>Add goal</button></form></div>`}
+function compare(){const a=span(monday(date),7),b=span(shift(monday(date),-7),7);
+const avg=(days,f)=>{const v=days.map(f).filter(Boolean);return v.length?v.reduce((x,y)=>x+y)/v.length:0};
+const R=[['Productive hours',w=>(total(w,d=>mins(d,PROD))/60).toFixed(1)],['Study hours (IITM)',w=>(total(w,d=>mins(d,['IITM']))/60).toFixed(1)],['Task completion, recorded days',w=>Math.round(avg(w.filter(d=>S.days[d]),d=>stat(d,t=>t.c>0).p))+'%'],['Average sleep (h)',w=>(avg(w,sleep)/60).toFixed(1)],['Spending',w=>money(total(w,spent))]];
+const months=[...Array(6)].map((_,i)=>{const d=new Date(date.slice(0,7)+'-15T12:00');d.setMonth(d.getMonth()-5+i);return iso(d).slice(0,7)});
+const chart=(title,f)=>{const v=months.map(m=>total(monthDays(m),f)),max=Math.max(...v,1);return`<div class="card"><h3>${title}</h3>${v.some(Boolean)?`<div class="bars">${v.map((x,i)=>`<div><small>${Math.round(x)}</small><i style="height:${x/max*80}px"></i><small>${months[i].slice(5)}</small></div>`).join('')}</div>`:'<small>No data yet.</small>'}</div>`};
+return`<div class="card"><h2>Week comparison</h2>${R.map(([n,f])=>`<div class="item row"><span class="grow">${n}</span><span>Last: ${f(b)}</span><b>This: ${f(a)}</b></div>`).join('')}</div>`+chart('Monthly productive hours',d=>mins(d,PROD)/60)+chart('Monthly spending ₹',spent)+`<p><button data-a="report">Export this month’s daily report (CSV)</button></p>`}
+const V={
+Habits(){const m=date.slice(0,7),[y,mo]=m.split('-').map(Number),len=new Date(y,mo,0).getDate(),pad=(new Date(y,mo-1,1).getDay()+6)%7,week=[...Array(7)].map((_,i)=>shift(date,i-6));
+return dnav()+`<form class="card row" data-f="habit"><input class="grow" name="n" required placeholder="New habit"><select name="kind"><option value="build">Build</option><option value="reduce">Reduce</option></select><button>Add habit</button></form>`+(S.habits.map(h=>{const id=esc(h.id),mk=marks(h.id),st=streaks(h.id),start=[h.on,mk[0]||h.on].sort()[0];let of=0,n=0,cells='<span></span>'.repeat(pad);
+for(let i=1;i<=len;i++){const d=m+'-'+String(i).padStart(2,'0'),on=S.hlog[d]?.[h.id];if(d>=start&&d<=iso()){of++;if(on)n++}cells+=`<button class="${on?'on':''}" data-a="hday" data-id="${id}" data-d="${d}" aria-pressed="${!!on}" ${d>iso()?'disabled':''}>${i}</button>`}
+return`<div class="card"><div class="row"><h2 class="grow">${esc(h.n)}</h2><button data-a="hdel" data-id="${id}">Delete</button></div><small>${h.kind==='reduce'?'Tap the days you stayed away from it':'Tap the days you did it'}</small><p>Current streak <b>${st.cur}</b> · Longest <b>${st.long}</b> · ${m}: <b>${of?Math.round(n/of*100):0}%</b> · Last 7 days: <b>${week.filter(d=>S.hlog[d]?.[h.id]).length}</b></p><div class="cal">${['Mo','Tu','We','Th','Fr','Sa','Su'].map(x=>`<small>${x}</small>`).join('')}${cells}</div></div>`}).join('')||'<div class="card"><small>Add a habit to begin its calendar.</small></div>')},
+IITM(){return courses('IITM')},
+'F.U.E.L.'(){return courses('F.U.E.L.')},
+Home(){const o=stat(date,t=>t.c>0),sp=stat(date,t=>t.c===0),x=S.exp.filter(e=>e.d===date).reduce((a,e)=>a+e.amt,0);
+const Q=['Begin with one small thing, done with full attention.','Steady practice matters more than a perfect day.','What is left today can be taken up gently tomorrow.','Study with patience; understanding arrives in its own time.'];
+return`<h2>नित्य दर्शन</h2><img class="darshan" data-a="open" src="assets/sita-ram-darbar.jpg" alt="Shri Sita-Ram Darbar" width="1536" height="1063"><p><button data-a="open">Open full darshan</button></p>
+<p><em>${Q[new Date(date+'T12:00').getDate()%Q.length]}</em></p>${dnav()}<h3>${new Date(date+'T12:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h3>
+<div class="grid"><div class="card row"><div class="ring" style="--p:${o.p}"><b>${o.p}%</b></div><small>Daily tasks, not counting spiritual practice</small></div>
+<div class="card"><h3>Spiritual discipline</h3><div class="big">${sp.n} of ${sp.of}</div><small>observed</small></div>
+<div class="card">${[1,2,3].map(c=>{const p=stat(date,t=>t.c===c).p;return`${CATS[c]} ${p}%<progress max="100" value="${p}"></progress>`}).join('')}</div>
+<div class="card">Productive time <b>${hm(mins(date,PROD))}</b><br>Sleep <b>${sleep(date)?hm(sleep(date)):'not recorded'}</b><br>Spent <b>${money(x)}</b></div></div>
+<div class="card"><h3>Upcoming course deadlines</h3>${dueList().slice(0,5).map(dueRow).join('')||'No pending course deadlines.'}</div>
+<div class="card"><h3>Still open</h3>${list(date).filter(t=>!['done','skip'].includes(day(date).t[t.id]?.s)).map(t=>esc(t.n)).join(', ')||'Nothing left for this day.'}</div>`},
+Today(){const s=day(date).sleep||{};return dnav()+`<div class="card row">Slept at <input type="time" data-c="bed" value="${esc(s.bed)}"> Woke at <input type="time" data-c="wake" value="${esc(s.wake)}"></div>`+CATS.map((cat,c)=>`<div class="card"><h2>${cat}</h2>${list(date).filter(t=>t.c===c).map(t=>{const r=day(date).t[t.id]||{},id=esc(t.id);return`<div class="item"><div class="row"><span class="grow">${esc(t.n)} <small>${esc(t.target)}</small></span><select data-c="s" data-id="${id}">${[['','Not done'],['done','Completed'],['part','Partial'],['skip','Skipped']].map(([v,l])=>`<option value="${v}" ${r.s===v?'selected':''}>${l}</option>`).join('')}</select></div><div class="row"><input type="number" min="0" style="width:80px" placeholder="min" data-c="m" data-id="${id}" value="${esc(r.m)}"><input class="grow" placeholder="Note" data-c="note" data-id="${id}" value="${esc(r.note)}"><button data-a="up" data-id="${id}" aria-label="Move up">↑</button><button data-a="ren" data-id="${id}">Edit</button><button data-a="del" data-id="${id}">Remove</button></div></div>`}).join('')}<form class="row" data-f="task" data-cat="${c}"><input class="grow" name="n" required placeholder="New activity"><input name="target" placeholder="Target, e.g. 3 mala"><button>Add</button></form></div>`).join('')},
+Time(){const a=S.time.filter(x=>x.d===date).sort((p,q)=>p.at.localeCompare(q.at));return dnav()+`<div class="card"><h2>Timer</h2>${S.run?`<p>${esc(S.run.c)} <span class="big" id="run"></span></p><button class="on" data-a="stop">Stop and save</button>`:`<div class="row"><select id="tc">${opts(TC)}</select><button data-a="start">Start timer</button></div>`}</div>
+<form class="card row" data-f="time"><select name="c">${opts(TC)}</select><input type="time" name="at" required><input type="number" name="min" min="1" max="1440" placeholder="Minutes" required><input class="grow" name="n" placeholder="What did you do?"><button>Add time</button></form>
+<div class="card"><h2>Timeline</h2><p>Productive ${hm(mins(date,PROD))} · Unproductive ${hm(mins(date,['Unproductive']))}</p>${TC.filter(c=>mins(date,[c])).map(c=>`${c}: ${hm(mins(date,[c]))}<progress max="1440" value="${mins(date,[c])}"></progress>`).join('')}${a.map(x=>`<div class="item row"><span class="grow">${esc(x.at)} · ${esc(x.c)} · ${hm(x.min)} <small>${esc(x.n)}</small></span><button data-a="tdel" data-id="${esc(x.id)}">Delete</button></div>`).join('')||'<small>No time recorded for this day.</small>'}</div>`},
+Plan(){const a=[...S.plan].sort((p,q)=>p.done-q.done||p.d.localeCompare(q.d));return dnav()+calendar()+`<form class="card row" data-f="plan"><input type="time" name="at" aria-label="Time, optional"><input class="grow" name="title" required placeholder="Assignment, quiz, class, event"><input type="date" name="d" value="${date}" required><select name="c">${opts(['IITM','F.U.E.L.','Personal','Spiritual','Exam','Reminder'])}</select><select name="pri">${opts(['High','Medium','Low'],'Medium')}</select><button>Add</button></form><div class="card"><h2>Deadlines and events</h2>${a.map(planRow).join('')||'<small>Add your first deadline above.</small>'}</div><div class="card"><h2>Course deadlines</h2>${dueList().map(dueRow).join('')||'<small>None pending.</small>'}</div>`},
+Money(){const m=date.slice(0,7),a=S.exp.filter(e=>e.d.startsWith(m)).sort((p,q)=>q.d.localeCompare(p.d)),sum=a.reduce((x,e)=>x+e.amt,0),C=['Food','Travel','Education','Stationery','Personal','Other'];return dnav()+`<div class="card">Monthly budget ₹ <input type="number" min="0" data-c="budget" value="${+S.budget}"><p>Spent in ${m}: <b>${money(sum)}</b> · Remaining: <b>${money(S.budget-sum)}</b></p>${C.map(c=>{const v=a.filter(e=>e.cat===c).reduce((x,e)=>x+e.amt,0);return v?`${c} ${money(v)}<progress max="${sum}" value="${v}"></progress>`:''}).join('')}</div>
+<form class="card row" data-f="exp"><input type="number" name="amt" min="0.01" step="0.01" placeholder="₹ amount" required><select name="cat">${opts(C)}</select><input class="grow" name="desc" placeholder="Description"><button>Add expense</button></form><div class="card">${a.map(e=>`<div class="item row"><span class="grow">${esc(e.d)} · ${esc(e.cat)} · ${money(e.amt)} <small>${esc(e.desc)}</small></span><button data-a="edel" data-id="${esc(e.id)}">Delete</button></div>`).join('')||'<small>No expenses this month.</small>'}<p><button data-a="csv">Export expenses as CSV</button></p></div>`},
+Insights(){return dnav()+goals()+report()+compare()+bars('Task completion %',d=>stat(d,t=>t.c>0).p,x=>x)+bars('Productive hours',d=>mins(d,PROD)/60,x=>x.toFixed(1))+bars('Study hours, IITM',d=>mins(d,['IITM'])/60,x=>x.toFixed(1))+bars('Spiritual practices observed',d=>stat(d,t=>t.c===0).n,x=>x)+bars('Sleep hours',d=>sleep(d)/60,x=>x.toFixed(1))+bars('Spending ₹',d=>S.exp.filter(e=>e.d===d).reduce((a,e)=>a+e.amt,0),x=>Math.round(x))+`<div class="card"><h2>Backup</h2><p><small>Data lives only in this browser. Export a backup every week.</small></p><button data-a="export">Export JSON</button> <label>Restore <input type="file" id="imp" accept=".json"></label></div>`}};
+function render(){document.documentElement.dataset.theme=S.theme;$('#nav').innerHTML=['Home','Today','Habits','IITM','F.U.E.L.','Time','Plan','Money','Insights'].map(k=>`<button data-a="tab" data-id="${k}" class="${k===tab?'on':''}">${k}</button>`).join('');$('#main').innerHTML=V[tab]();tick()}
+function tick(){const n=new Date();$('#clock').textContent=n.toLocaleTimeString('en-IN');if(S.run&&$('#run')){const s=Math.floor((Date.now()-S.run.start)/1000);$('#run').textContent=[s/3600,s/60%60,s%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':')}}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),999)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id,t=S.tasks.find(x=>x.id===id);
+if(a==='open'||a==='close'){$('#view').style.display=a==='open'?'block':'none';return}
+if(a==='tab')tab=id;if(a==='prev')date=shift(date,-1);if(a==='next')date=shift(date,1);if(a==='now')date=iso();
+if(a==='theme')S.theme=S.theme==='dark'?'light':'dark';
+if(a==='start'&&!S.run)S.run={c:$('#tc').value,start:Date.now()};
+if(a==='stop'&&S.run){const s=new Date(S.run.start);S.time.push({id:uid(),d:iso(s),at:s.toTimeString().slice(0,5),c:S.run.c,min:Math.max(1,Math.round((Date.now()-s)/60000)),n:'Timer'});S.run=null}
+if(a==='del'&&confirm('Remove from this date onward? Earlier records stay.'))t.off=date;
+if(a==='ren'){const n=prompt('Activity name',t.n);if(n){t.n=n;t.target=prompt('Target',t.target)??t.target}}
+if(a==='up'){const p=list(date).filter(x=>x.c===t.c),o=p[p.indexOf(t)-1];if(o){const i=S.tasks.indexOf(t),j=S.tasks.indexOf(o);[S.tasks[i],S.tasks[j]]=[o,t]}}
+const k={tdel:'time',pdel:'plan',edel:'exp'}[a];if(k&&confirm('Delete this entry?'))S[k]=S[k].filter(x=>x.id!==id);
+if(a==='cdel'&&confirm('Delete this course and all its items?'))S.courses=S.courses.filter(c=>c.id!==id);
+if(a==='idel'&&confirm('Delete this item?'))S.courses.forEach(c=>c.items=c.items.filter(i=>i.id!==id));
+if(a==='hday'){const l=S.hlog[b.dataset.d]||={};l[id]=!l[id]}
+if(a==='hdel'&&confirm('Delete this habit and its history?'))S.habits=S.habits.filter(h=>h.id!==id);
+if(a==='pick')date=b.dataset.d;
+if(a==='gdel'&&confirm('Delete this goal?'))S.goals=S.goals.filter(g=>g.id!==id);
+if(a==='report')return download(`report-${date.slice(0,7)}.csv`,['date,tasks_done_percent,spiritual_observed,productive_hours,sleep_hours,spent',...monthDays(date.slice(0,7)).filter(d=>d<=iso()).map(d=>[d,stat(d,t=>t.c>0).p,stat(d,t=>t.c===0).n,(mins(d,PROD)/60).toFixed(2),(sleep(d)/60).toFixed(2),spent(d)].join(','))].join('\n'),'text/csv');
+if(a==='export')return download(`nitya-backup-${iso()}.json`,JSON.stringify(S),'application/json');
+if(a==='csv')return download('expenses.csv',[['date','category','amount','description'],...S.exp.map(x=>[x.d,x.cat,x.amt,x.desc])].map(r=>r.map(v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"').join(',')).join('\n'),'text/csv');
+save();render()});
+document.addEventListener('change',e=>{const el=e.target,c=el.dataset.c,id=el.dataset.id;
+if(el.id==='date'){date=el.value||iso();return render()}
+if(el.id==='imp'){el.files[0]?.text().then(x=>{const o=JSON.parse(x);if(!valid(o))throw 0;if(confirm('Replace all current data with this backup?')){S=o;S.courses||=[];S.habits||=[];S.hlog||={};S.goals||=[];locked=false;save();render()}}).catch(()=>alert('That file is not a Nitya backup.'));return}
+if(['s','m','note'].includes(c)){const d=edit(date);(d.t[id]||(d.t[id]={}))[c]=el.value}
+else if(c==='bed'||c==='wake'){const d=edit(date);(d.sleep||(d.sleep={}))[c]=el.value}
+else if(c==='budget')S.budget=+el.value||0;
+else if(c==='pdone')S.plan.find(p=>p.id===id).done=el.checked;else if(c==='cnote')S.courses.find(x=>x.id===id).note=el.value;
+else if(c==='istat'||c==='irev'){const i=S.courses.flatMap(x=>x.items).find(x=>x.id===id);if(c==='irev')i.rev=el.checked;else i.status=el.value}
+else return;
+save();if(['budget','pdone','istat'].includes(c))render()});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target.dataset.f,v=Object.fromEntries(new FormData(e.target));
+if(f==='task')S.tasks.push({id:uid(),c:+e.target.dataset.cat,on:date,...v});
+if(f==='course')S.courses.push({id:uid(),prog:e.target.dataset.prog,n:v.n,note:'',items:[]});
+if(f==='item')S.courses.find(c=>c.id===e.target.dataset.id).items.push({id:uid(),status:'Not started',rev:false,...v,week:+v.week});
+if(f==='habit')S.habits.push({id:uid(),on:date>iso()?iso():date,...v});
+if(f==='goal')S.goals.push({id:uid(),...v,target:+v.target});
+if(f==='time'){const mm=x=>+x.slice(0,2)*60+ +x.slice(3),a=mm(v.at),z=a+ +v.min;if(S.time.some(x=>x.d===date&&a<mm(x.at)+x.min&&mm(x.at)<z)&&!confirm('This overlaps another entry. Add anyway?'))return}
+if(f==='time')S.time.push({id:uid(),d:date,...v,min:+v.min});
+if(f==='plan')S.plan.push({id:uid(),done:false,...v});
+if(f==='exp')S.exp.push({id:uid(),d:date,...v,amt:+v.amt});
+save();render()});
+setInterval(()=>{const n=iso();if(n!==today){if(date===today)date=n;today=n;render()}tick()},1000);
+render();
+</script></body></html>
